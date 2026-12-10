@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nat Habit Product Risk Radar</title>
+  <meta name="description" content="Static product-risk dashboard auditing Nat Habit SKU complaints across spoilage, smell, texture, expiry, packaging, and cross-channel ratings." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-block">
+        <div class="brand-eyebrow">
+          <span class="dot-live" aria-hidden="true"></span>
+          <span>D2C &amp; Marketplace Product Quality Audit</span>
+        </div>
+        <h1>Nat Habit Product Risk Radar</h1>
+        <p class="subtitle">Tracking spoilage, smell, texture, expiry, and packaging leaks across <code>nathabit.in</code> &amp; <code>Amazon.in</code>. Every number is computed live from <a href="./reviews.json" target="_blank" rel="noopener">reviews.json</a> — click any metric to inspect verbatim evidence.</p>
+      </div>
+      <div class="scope-control" role="group" aria-label="Review dataset scope">
+        <span class="scope-label">Active review slice</span>
+        <div class="segmented" id="scopeToggle">
+          <button type="button" class="seg-btn active" data-scope="all">
+            Full Risk Corpus <span class="seg-count" id="countAll">—</span>
+          </button>
+          <button type="button" class="seg-btn" data-scope="newest_500">
+            500 Newest Written <span class="seg-count" id="countNewest">—</span>
+          </button>
+        </div>
+        <div class="scope-hint" id="scopeHint">Loading dataset…</div>
+      </div>
+    </div>
+
+    <nav class="tab-bar" aria-label="Dashboard sections">
+      <div class="container tab-bar-inner">
+        <button type="button" class="tab-btn active" data-tab="overview">1. Overview</button>
+        <button type="button" class="tab-btn" data-tab="skus">2. SKUs <span class="tab-badge" id="skuCountBadge">40</span></button>
+        <button type="button" class="tab-btn" data-tab="themes">3. Themes</button>
+        <button type="button" class="tab-btn" data-tab="season">4. Season</button>
+        <button type="button" class="tab-btn" data-tab="evidence">5. Evidence <span class="tab-badge" id="evidenceCountBadge">—</span></button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <div id="loadingBanner" class="loading-banner">Loading <code>reviews.json</code> and computing metrics…</div>
+    <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+    <!-- TAB 1: OVERVIEW -->
+    <section id="tab-overview" class="tab-panel active" aria-labelledby="overview-heading">
+      <h2 id="overview-heading" class="sr-only">Overview</h2>
+
+      <article class="headline-card" aria-live="polite">
+        <div class="headline-tag">Headline Finding</div>
+        <p id="headlineSentence" class="headline-sentence">Computing finding from reviews.json…</p>
+      </article>
+
+      <div class="kpi-grid">
+        <button type="button" class="kpi-card clickable" id="kpiTotalReviews" title="Click to inspect all reviews in this slice">
+          <span class="kpi-label">Written Reviews in Slice</span>
+          <span class="kpi-value" id="valTotalReviews">—</span>
+          <span class="kpi-meta" id="metaTotalReviews">Click to view evidence →</span>
+        </button>
+
+        <button type="button" class="kpi-card clickable" id="kpiAvgRating" title="Click to inspect reviews sorted by lowest rating">
+          <span class="kpi-label">Average Rating</span>
+          <span class="kpi-value" id="valAvgRating">—</span>
+          <span class="kpi-meta" id="metaAvgRating">Across active slice</span>
+        </button>
+
+        <button type="button" class="kpi-card clickable kpi-risk" id="kpiLowStarShare" title="Click to inspect all 1–2 star reviews">
+          <span class="kpi-label">1–2 Star Share</span>
+          <span class="kpi-value" id="valLowStarShare">—</span>
+          <span class="kpi-meta" id="metaLowStarShare">Click for 1–2★ verbatim →</span>
+        </button>
+
+        <button type="button" class="kpi-card clickable kpi-amber" id="kpiAmazonGap" title="Click to jump to SKU cross-channel comparison">
+          <span class="kpi-label">D2C vs Amazon.in Gap</span>
+          <span class="kpi-value" id="valAmazonGap">—</span>
+          <span class="kpi-meta" id="metaAmazonGap">Top 40 SKUs matched on Amazon.in</span>
+        </button>
+      </div>
+
+      <div class="two-col">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Top 5 SKUs with the Most Complaints</h3>
+              <p class="card-sub">Ranked by 1–3★ written complaints in active slice. Click any bar or row for verbatim reviews.</p>
+            </div>
+          </div>
+          <div class="chart-wrap chart-sm">
+            <canvas id="top5Chart"></canvas>
+          </div>
+          <div id="top5List" class="ranked-list"></div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Channel &amp; Rating Reality Check</h3>
+              <p class="card-sub">Full <code>nathabit.in</code> catalog star distribution vs. Amazon.in marketplace ratings.</p>
+            </div>
+          </div>
+          <div class="chart-wrap chart-sm">
+            <canvas id="ratingDistChart"></canvas>
+          </div>
+          <div id="channelCallout" class="callout-box"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: SKUS -->
+    <section id="tab-skus" class="tab-panel" aria-labelledby="skus-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="skus-heading">Top 40 SKUs — Cross-Channel Risk Table</h2>
+          <p class="section-sub">Click any column header to sort. Click any SKU row to open its verbatim reviews in Evidence.</p>
+        </div>
+        <div class="table-controls">
+          <input type="search" id="skuSearch" class="search-input" placeholder="Filter SKU or category…" aria-label="Filter SKUs" />
+          <label class="check-pill">
+            <input type="checkbox" id="skuGapOnly" />
+            <span>Amazon gap ≤ −0.5★</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card table-card">
+        <div class="table-scroll">
+          <table class="sku-table" id="skuTable">
+            <thead>
+              <tr>
+                <th data-sort="rank" class="sortable num">#</th>
+                <th data-sort="title" class="sortable">SKU</th>
+                <th data-sort="nathabit_rating" class="sortable num">nathabit.in ★</th>
+                <th data-sort="nathabit_review_count" class="sortable num">nathabit.in Reviews</th>
+                <th data-sort="one_star_share" class="sortable num">1★ Share (Site)</th>
+                <th data-sort="amazon_rating" class="sortable num">Amazon.in ★</th>
+                <th data-sort="amazon_count" class="sortable num">Amazon.in Ratings</th>
+                <th data-sort="rating_gap" class="sortable num">Gap (AM − D2C)</th>
+                <th data-sort="collected_complaints" class="sortable num">1–3★ Verbatim</th>
+                <th>Blinkit / Zepto</th>
+              </tr>
+            </thead>
+            <tbody id="skuTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <p class="footnote">
+        <strong>Note on quick-commerce visibility:</strong> Blinkit and Zepto web storefronts were checked live and do not display public star ratings or review counts for Nat Habit listings. <strong>1★ Share (Site)</strong> is computed directly from each SKU's exact <code>one_star / total_reviews</code> counts on <code>nathabit.in</code>.
+      </p>
+    </section>
+
+    <!-- TAB 3: THEMES -->
+    <section id="tab-themes" class="tab-panel" aria-labelledby="themes-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="themes-heading">Complaint Themes &amp; Verbatim Quotes</h2>
+          <p class="section-sub">Keyword-classified across 1–3★ written reviews (positive praise excluded). Click any bar or count to inspect every review behind it.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3>Complaint Count by Theme</h3>
+            <p class="card-sub">A single review may match multiple themes (e.g. broken bottle + leakage). Click a bar to filter Evidence.</p>
+          </div>
+          <span class="est-badge" title="Themes are assigned deterministically via keyword rules on verbatim text">Rule-classified</span>
+        </div>
+        <div class="chart-wrap chart-md">
+          <canvas id="themesChart"></canvas>
+        </div>
+      </div>
+
+      <div id="themeQuotesGrid" class="theme-quotes-grid"></div>
+    </section>
+
+    <!-- TAB 4: SEASON -->
+    <section id="tab-season" class="tab-panel" aria-labelledby="season-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="season-heading">Seasonality — Do Complaints Cluster in Summer?</h2>
+          <p class="section-sub">Monthly distribution of 1–2★ and themed product-quality complaints. Summer months (Mar–Jun) highlighted in terracotta. Click any month bar for evidence.</p>
+        </div>
+      </div>
+
+      <div class="kpi-grid kpi-grid-3">
+        <button type="button" class="kpi-card clickable kpi-risk" id="kpiSummerShare">
+          <span class="kpi-label">Summer (Mar–Jun) 1–2★ Share</span>
+          <span class="kpi-value" id="valSummerShare">—</span>
+          <span class="kpi-meta" id="metaSummerShare">vs 33.3% even-year baseline</span>
+        </button>
+        <button type="button" class="kpi-card clickable kpi-amber" id="kpiSummerThemed">
+          <span class="kpi-label">Summer Themed Complaint Share</span>
+          <span class="kpi-value" id="valSummerThemed">—</span>
+          <span class="kpi-meta" id="metaSummerThemed">Spoilage, smell, texture, leak, pack</span>
+        </button>
+        <button type="button" class="kpi-card clickable" id="kpiPeakMonth">
+          <span class="kpi-label">Peak Complaint Month</span>
+          <span class="kpi-value" id="valPeakMonth">—</span>
+          <span class="kpi-meta" id="metaPeakMonth">Click to view peak month reviews →</span>
+        </button>
+      </div>
+
+      <div class="two-col">
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Complaints by Calendar Month (Jan–Dec)</h3>
+              <p class="card-sub">Bars show 1–2★ complaints (terracotta = Mar–Jun summer); line shows themed quality complaints.</p>
+            </div>
+          </div>
+          <div class="chart-wrap chart-md">
+            <canvas id="seasonChart"></canvas>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <div>
+              <h3>Published 1–2★ Reviews Over Time (Year-Month)</h3>
+              <p class="card-sub">Reveals the abrupt drop-off in published 1★ reviews on <code>nathabit.in</code> after Nov 2024.</p>
+            </div>
+          </div>
+          <div class="chart-wrap chart-md">
+            <canvas id="timelineChart"></canvas>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 5: EVIDENCE -->
+    <section id="tab-evidence" class="tab-panel" aria-labelledby="evidence-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="evidence-heading">Evidence Explorer — Verbatim Reviews</h2>
+          <p class="section-sub">Every number on the dashboard resolves to these exact verbatim records from <code>reviews.json</code>.</p>
+        </div>
+        <button type="button" class="btn-secondary" id="clearEvidenceFilters">Reset Filters</button>
+      </div>
+
+      <div id="activeFilterBanner" class="filter-banner hidden">
+        <span id="activeFilterText"></span>
+        <button type="button" class="banner-clear" id="bannerClearBtn">Clear</button>
+      </div>
+
+      <div class="card evidence-controls">
+        <div class="filter-row">
+          <input type="search" id="evSearch" class="search-input" placeholder="Search verbatim text, SKU, or author…" aria-label="Search reviews" />
+          <select id="evSku" aria-label="Filter by SKU">
+            <option value="">All SKUs</option>
+          </select>
+          <select id="evTheme" aria-label="Filter by complaint theme">
+            <option value="">All Themes</option>
+          </select>
+          <select id="evMonth" aria-label="Filter by calendar month">
+            <option value="">All Months</option>
+          </select>
+          <select id="evSort" aria-label="Sort reviews">
+            <option value="date_desc">Newest first</option>
+            <option value="rating_asc">Lowest rating first</option>
+            <option value="rating_desc">Highest rating first</option>
+            <option value="date_asc">Oldest first</option>
+          </select>
+        </div>
+        <div class="rating-pills" id="evRatingPills" role="group" aria-label="Filter by star rating">
+          <button type="button" class="pill active" data-rating="all">All Stars</button>
+          <button type="button" class="pill" data-rating="1-2">1–2★ Complaints</button>
+          <button type="button" class="pill" data-rating="1-3">1–3★</button>
+          <button type="button" class="pill" data-rating="1">1★</button>
+          <button type="button" class="pill" data-rating="2">2★</button>
+          <button type="button" class="pill" data-rating="3">3★</button>
+          <button type="button" class="pill" data-rating="4">4★</button>
+          <button type="button" class="pill" data-rating="5">5★</button>
+        </div>
+      </div>
+
+      <div class="evidence-meta-bar">
+        <span id="evSummary">Showing 0 reviews</span>
+        <span class="ev-note">Zero synthetic or edited quotes — displayed verbatim with exact date &amp; SKU.</span>
+      </div>
+
+      <div id="evidenceList" class="evidence-list"></div>
+      <div class="load-more-wrap">
+        <button type="button" class="btn-secondary hidden" id="loadMoreBtn">Load more reviews</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>Prepared by Lakshay Papneja</strong>, not affiliated with Nat Habit.</p>
+      <p class="footer-meta" id="footerMeta">Data source: nathabit.in &amp; Amazon.in · Static single-page app powered by reviews.json</p>
+    </div>
+  </footer>
+</body>
+</html>

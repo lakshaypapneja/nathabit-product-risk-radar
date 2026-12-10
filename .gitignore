@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.pyc
+scripts/catalog_scan.json
+scripts/nathabit_all_fetched_reviews.json
+scripts/amazon_skus.json

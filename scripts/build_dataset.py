@@ -11,7 +11,6 @@ from pathlib import Path
 BASE = Path(__file__).parent
 ROOT = BASE.parent
 
-# Negation / praise exclusions per theme so positive mentions are NEVER counted as complaints
 THEME_RULES = {
     "leak_spillage": {
         "match": re.compile(
@@ -46,15 +45,15 @@ THEME_RULES = {
     },
     "texture_consistency": {
         "match": re.compile(
-            r"\b(texture|consisten\w*|watery|runny|lumpy|too\s+thick|too\s+dry|very\s+dry|dried\s+up|grainy|gritty|sticky|greasy|very\s+oily|too\s+oily|curdled|separated|clump\w*|hard\s+to\s+apply|not\s+smooth|rough\s+(?:edges|finish|comb|teeth)|thick\s+paste|very\s+thick|very\s+thin|thin\s+consistency|wax\w*)\b",
+            r"\b(texture|consisten\w*|watery|runny|lumpy|too\s+thick|too\s+dry|dried\s+up|grainy|gritty|sticky|greasy|very\s+oily|too\s+oily|curdled|separated|clump\w*|hard\s+to\s+apply|not\s+smooth|rough\s+(?:edges|finish|comb|teeth)|thick\s+paste|very\s+thick|very\s+thin|thin\s+consistency|paste\s+like)\b",
             re.I,
         ),
         "negative_required": re.compile(
-            r"\b(watery|runny|lumpy|too\s+thick|too\s+dry|very\s+dry|dried|grainy|gritty|sticky|greasy|too\s+oily|very\s+oily|curdled|separated|clump\w*|hard\s+to|not\s+smooth|rough|bad|worst|poor|dislike|hate|awkward|heavy|uncomfortable|weird|didn'?t\s+like|not\s+good|messy|difficult|dryness|dries|oily\s+skin|pimples|breakout|acne|itch\w*)\b",
+            r"\b(watery|runny|lumpy|too\s+thick|too\s+dry|dried|grainy|gritty|sticky|greasy|too\s+oily|very\s+oily|curdled|separated|clump\w*|hard\s+to|not\s+smooth|rough|bad|worst|poor|dislike|hate|awkward|heavy|uncomfortable|weird|didn'?t\s+like|not\s+good|messy|difficult|oily\s+skin|pimples|breakout|acne|itch\w*|thin|paste)\b",
             re.I,
         ),
         "exclude": re.compile(
-            r"\b(non[\s-]sticky|not\s+sticky|non[\s-]greasy|not\s+greasy|not\s+gritty|love\s+the\s+texture|great\s+texture|good\s+texture|soft\s+buttery\s+texture|smooth\s+texture|not\s+a\s+hard\s+waxy|which\s+i\s+prefer)\b",
+            r"\b(non[\s-]sticky|not\s+sticky|non[\s-]greasy|not\s+greasy|not\s+gritty|love\s+the\s+texture|great\s+texture|good\s+texture|soft\s+buttery\s+texture|smooth\s+texture|not\s+a\s+hard\s+waxy|which\s+i\s+prefer|feel\s+much\s+softer)\b",
             re.I,
         ),
     },
@@ -88,7 +87,6 @@ THEME_RULES = {
     },
 }
 
-# Product-type tokens to enforce same-category matching on Amazon.in
 TYPE_GROUPS = [
     ("shampoo", ["shampoo"]),
     ("nutrimask", ["nutrimask", "hair mask"]),
@@ -108,6 +106,41 @@ TYPE_GROUPS = [
     ("gulab", ["gulab jal", "rose water"]),
 ]
 
+# Distinguishing flavor/variant anchors so e.g. Lemon Moringa Hand Malai doesn't match 4 Butter Mush Hand Cream
+VARIANT_ANCHORS = [
+    "hibiscus", "tri-leaf", "trileaf", "neem", "bhringraj", "turmeric", "rosehip",
+    "beetroot", "sandalwood", "chandan", "orange", "kiwi", "moringa", "lemon",
+    "rose", "indigo", "flax", "walnut", "patchouli", "manjistha", "saffron",
+    "tuberose", "castor", "gulab", "aloe", "pigment", "pigmentation", "night",
+    "cocoa", "fig", "sweet", "delicate", "anti-dandruff", "anti-hairfall", "men",
+]
+
+
+def fix_mojibake(text: str) -> str:
+    if not text:
+        return ""
+    if "â€" in text or "Ã" in text:
+        try:
+            fixed = text.encode("latin-1").decode("utf-8")
+            text = fixed
+        except Exception:
+            replacements = {
+                "â€™": "’", "â€˜": "‘", "â€œ": "“", "â€\x9d": "”", "â€\"": "—",
+                "â€“": "–", "â€”": "—", "â€¦": "…", "Â ": " ", "Â": "",
+            }
+            for k, v in replacements.items():
+                text = text.replace(k, v)
+    return text.strip()
+
+
+def is_comb_only_sku(title: str, slug: str) -> bool:
+    low = (title + " " + slug).lower()
+    if "comb" not in low:
+        return False
+    # If it's a comb + formulation combo, it's NOT comb-only; only pure combs / comb kits
+    formulation_words = ["henna", "nutrimask", "oil", "dasabuti", "shampoo", "paste", "malai", "ubtan", "gel"]
+    return not any(w in low for w in formulation_words)
+
 
 def get_product_types(text: str):
     low = text.lower()
@@ -124,53 +157,107 @@ def tokenize(text: str):
     return {w for w in words if len(w) >= 3 and w not in stop}
 
 
+EXACT_ASIN_OVERRIDES = {
+    "hibiscus-navdha-shampoo": "B0D6WGTFQX",
+    "pure-netraa": "B09TB4K37Y",
+}
+
+NO_EXACT_AMAZON_MATCH = {
+    "dual-tooth-comb-henna-paste",
+    "wide-tooth-comb-henna-paste",
+    "multi-nut-shea-omega-3-malai",
+    "all-day-malai-pigmentation",
+    "pure-cold-pressed-castor-oil",
+    "pure-saffron-tuberose-mukhalaya",
+    "neem-bhringraj-nutrimask",
+}
+
+
 def match_amazon_sku(nh_sku: dict, amazon_items: list):
-    nh_title = nh_sku["title"]
     nh_slug = nh_sku["slug"]
-    nh_types = get_product_types(nh_title + " " + nh_slug.replace("-", " "))
-    nh_tokens = tokenize(nh_title + " " + nh_slug.replace("-", " "))
+    if nh_slug in NO_EXACT_AMAZON_MATCH:
+        return None
+    if nh_slug in EXACT_ASIN_OVERRIDES:
+        target = EXACT_ASIN_OVERRIDES[nh_slug]
+        for am in amazon_items:
+            if am["asin"] == target:
+                return {
+                    "asin": am["asin"],
+                    "title": am["title"],
+                    "rating": am["rating"],
+                    "review_count": am["review_count"],
+                    "url": am["url"],
+                    "match_confidence": 1.0,
+                }
+
+    nh_title = nh_sku["title"]
+    nh_low = (nh_title + " " + nh_slug.replace("-", " ")).lower()
+    nh_types = get_product_types(nh_low)
+    nh_tokens = tokenize(nh_low)
+    nh_variants = {v for v in VARIANT_ANCHORS if v in nh_low}
     is_nh_combo = "&" in nh_title or "combo" in nh_slug or "kit" in nh_title.lower()
 
+    # D2C-only Comb + Formulation combos rarely exist as exact Amazon listings; require exact combo match
     candidates = []
     for am in amazon_items:
-        if am.get("rating") is None or not am.get("review_count"):
+        if am.get("rating") is None or (am.get("review_count") or 0) < 15:
             continue
-        am_types = get_product_types(am["title"])
-        # Require at least one matching product type when nh_types is non-empty
-        if nh_types and am_types and not (nh_types & am_types):
-            continue
-        # Don't match a standalone shampoo to a nutrimask or vice versa
-        if "shampoo" in nh_types and "shampoo" not in am_types:
-            continue
-        if "nutrimask" in nh_types and "shampoo" in am_types and "nutrimask" not in am_types:
-            continue
-        # Don't match a standalone non-comb product to a comb
-        if "comb" not in nh_types and "comb" in am_types:
-            continue
-        # Don't match a comb-only SKU to a henna-only listing
-        if nh_types == {"comb"} and "henna" in am_types:
+        am_low = am["title"].lower()
+        am_types = get_product_types(am_low)
+        am_is_combo = any(k in am_low for k in ["combo", "duo", " and nat habit ", " & indigo", "kit"])
+
+        # Strict combo parity: don't match a D2C combo to a standalone Amazon product or vice versa
+        if is_nh_combo != am_is_combo:
             continue
 
-        am_tokens = tokenize(am["title"])
+        # Strict product type match
+        if nh_types and am_types and not (nh_types & am_types):
+            continue
+        if "shampoo" in nh_types and "shampoo" not in am_types:
+            continue
+        if "shampoo" not in nh_types and "shampoo" in am_types:
+            continue
+        if "nutrimask" in nh_types and ("nutrimask" not in am_types or "shampoo" in am_types):
+            continue
+        if "comb" in nh_types and "comb" not in am_types:
+            continue
+        if "comb" not in nh_types and "comb" in am_types:
+            continue
+        if "henna" in nh_types and "henna" not in am_types:
+            continue
+        if "hair_oil" in nh_types and "hair_oil" not in am_types:
+            continue
+        if "face_oil" in nh_types and "face_oil" not in am_types:
+            continue
+
+        # Variant anchor check: if NH specifies a key ingredient/variant, require it in AM too
+        am_variants = {v for v in VARIANT_ANCHORS if v in am_low}
+        if nh_variants and not (nh_variants & am_variants):
+            continue
+        # Reject baby oil matching non-baby oil or vice versa
+        if ("baby" in nh_low) != ("baby" in am_low):
+            continue
+        # Reject comb kit matching single comb
+        if ("kit" in nh_low or "pocket" in nh_low) and ("kit" not in am_low and "pocket" not in am_low):
+            continue
+        # Reject body malai matching face cream
+        if "body" in nh_low and "face cream" in am_low:
+            continue
+
+        am_tokens = tokenize(am_low)
         overlap = nh_tokens & am_tokens
-        if not overlap:
+        if len(overlap) < 2 and not (nh_types == {"undereye"} and "undereye" in am_types):
             continue
 
         recall = len(overlap) / max(1, len(nh_tokens))
         precision = len(overlap) / max(1, len(am_tokens))
-        type_overlap = len(nh_types & am_types) / max(1, len(nh_types)) if nh_types else 0.5
-        score = 0.55 * recall + 0.20 * precision + 0.25 * type_overlap
+        type_overlap = len(nh_types & am_types) / max(1, len(nh_types | am_types)) if nh_types else 0.5
+        score = 0.50 * recall + 0.20 * precision + 0.30 * type_overlap
 
-        # Prefer flagship ASINs with higher review volume (log-scaled tie-breaker)
-        vol_bonus = min(0.18, math.log10(max(1, am["review_count"])) * 0.045)
+        vol_bonus = min(0.15, math.log10(max(1, am["review_count"])) * 0.038)
         score += vol_bonus
 
-        # Penalize matching a combo to a non-combo if an exact match exists
-        am_is_combo = any(k in am["title"].lower() for k in ["combo", "duo", " and nat habit ", " & indigo"])
-        if is_nh_combo != am_is_combo:
-            score -= 0.14
-
-        if score >= 0.48:
+        if score >= 0.56:
             candidates.append((score, am))
 
     if not candidates:
@@ -188,10 +275,8 @@ def match_amazon_sku(nh_sku: dict, amazon_items: list):
 
 
 def tag_themes(review: dict):
-    # Only tag complaint themes on 1-3 star reviews (never 4-5 star praise)
     if review["rating"] > 3:
         return []
-    # Skip Nat Habit's positive multi-select checkbox tags (pipe-delimited praise strings)
     if "|" in (review["body"] or "") and not (review["title"] or "").strip():
         return []
     text = f"{review['title']} {review['body']}".strip()
@@ -205,7 +290,6 @@ def tag_themes(review: dict):
         if rule.get("exclude") and rule["exclude"].search(text):
             continue
         if rule.get("negative_required") and not rule["negative_required"].search(text):
-            # For 3-star reviews, require explicit negative cue; for 1-2 star, still require it for generic words like "smell"/"texture"/"packaging"
             continue
         themes.append(tid)
     return themes
@@ -216,24 +300,43 @@ def main():
     all_revs = json.loads((BASE / "nathabit_all_fetched_reviews.json").read_text())
     amazon_items = json.loads((BASE / "amazon_skus.json").read_text())
 
-    all_revs.sort(key=lambda r: r["created_at"], reverse=True)
-    newest_500 = all_revs[:500]
-    newest_500_keys = {
-        (r["shopify_product_id"], r["author"], r["created_at"], r["rating"], r["body"])
-        for r in newest_500
-    }
-    archive_low = [r for r in all_revs[500:] if r["rating"] <= 3]
+    # Rank lookup so when deduplicating syndicated cross-SKU reviews we keep the primary standalone SKU
+    sku_rank = {p["slug"]: idx for idx, p in enumerate(catalog)}
+
+    # Clean mojibake and deduplicate syndicated reviews across combo SKUs
+    # (Same author + date + rating + identical body/title posted across multiple combo pages)
+    dedup_map = {}
+    for r in all_revs:
+        title = fix_mojibake(r.get("title") or "")
+        body = fix_mojibake(r.get("body") or "")
+        author = fix_mojibake(r.get("author") or "Anonymous") or "Anonymous"
+        r_clean = {**r, "title": title, "body": body, "author": author}
+        norm_body = re.sub(r"\s+", " ", (title + " " + body).lower()).strip()
+        synd_key = (author.lower(), r["date"], int(r["rating"]), norm_body)
+        is_combo = "&" in r["sku_title"] or "combo" in r["sku_slug"]
+        priority = (1 if is_combo else 0, sku_rank.get(r["sku_slug"], 9999))
+        if synd_key not in dedup_map or priority < dedup_map[synd_key][0]:
+            dedup_map[synd_key] = (priority, r_clean)
+
+    unique_revs = [v[1] for v in dedup_map.values()]
+    syndicated_removed = len(all_revs) - len(unique_revs)
+    unique_revs.sort(key=lambda r: r["created_at"], reverse=True)
+
+    newest_500 = unique_revs[:500]
+    newest_500_ids = {id(r) for r in newest_500}
+    archive_low = [r for r in unique_revs[500:] if r["rating"] <= 3]
 
     combined = []
     for idx, r in enumerate(newest_500 + archive_low, 1):
-        key = (r["shopify_product_id"], r["author"], r["created_at"], r["rating"], r["body"])
-        in_n500 = key in newest_500_keys
+        in_n500 = id(r) in newest_500_ids
         themes = tag_themes(r)
+        comb_only = is_comb_only_sku(r["sku_title"], r["sku_slug"])
         combined.append({
             "id": f"NH-{idx:04d}",
             "sku_slug": r["sku_slug"],
             "sku_title": r["sku_title"],
             "category": r["category"],
+            "is_comb_only": comb_only,
             "url": r["url"],
             "rating": r["rating"],
             "title": r["title"],
@@ -256,6 +359,7 @@ def main():
             "slug": p["slug"],
             "title": p["title"],
             "category": p.get("category") or "Uncategorized",
+            "is_comb_only": is_comb_only_sku(p["title"], p["slug"]),
             "url": p["url"],
             "price_inr": p.get("price"),
             "nathabit_rating": rd.get("avg_rating"),
@@ -293,6 +397,7 @@ def main():
                     "newest_written_count": len(newest_500),
                     "newest_date_range": [newest_500[-1]["date"], newest_500[0]["date"]],
                     "archive_1_3_star_count": len(archive_low),
+                    "syndicated_duplicates_removed": syndicated_removed,
                     "total_stored_reviews": len(combined),
                 },
                 "amazon_in": {
@@ -321,29 +426,22 @@ def main():
     out_path = ROOT / "reviews.json"
     out_path.write_text(json.dumps(output, indent=2, ensure_ascii=False))
     print(f"Wrote {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
+    print(f"Syndicated duplicates removed: {syndicated_removed} -> {len(combined)} unique reviews")
 
-    print("\n=== TOP 40 AMAZON MATCHES (CLEANED) ===")
     matched = [s for s in top40_skus if s["amazon"]]
-    print(f"Matched {len(matched)}/40 SKUs")
-    for s in top40_skus[:20]:
+    print(f"\n=== STRICT EXACT AMAZON MATCHES ({len(matched)}/40) ===")
+    for s in matched:
         am = s["amazon"]
-        if am:
-            print(f"  {s['rank']:2d}. NH:{s['nathabit_rating']}* ({s['nathabit_review_count']:4d}) | AM:{am['rating']}* ({am['review_count']:5d}) | {s['title'][:34]:34s} <-> {am['title'][:45]}")
-        else:
-            print(f"  {s['rank']:2d}. NH:{s['nathabit_rating']}* ({s['nathabit_review_count']:4d}) | AM: NONE         | {s['title'][:34]}")
-
-    print("\n=== CLEANED THEME COUNTS & SAMPLE QUOTES ===")
-    for td in output["metadata"]["theme_definitions"]:
-        tid = td["id"]
-        hits_all = [r for r in combined if tid in r["themes"]]
-        hits_500 = [r for r in hits_all if r["cohort"] == "newest_500"]
-        print(f"  {td['label']:30s}: full={len(hits_all):3d} | newest_500={len(hits_500):2d}")
-        for r in hits_all[:2]:
-            print(f"     [{r['rating']}* | {r['date']} | {r['sku_title'][:28]}] {(r['title'] + ' ' + r['body']).strip()[:105]}")
+        print(f"  #{s['rank']:2d} NH:{s['nathabit_rating']}* ({s['nathabit_review_count']:4d}) | AM:{am['rating']}* ({am['review_count']:5d}) | {s['title'][:34]:34s} <-> {am['title'][:45]}")
 
     avg_nh = sum(s["nathabit_rating"] for s in matched) / len(matched)
     avg_am = sum(s["amazon"]["rating"] for s in matched) / len(matched)
-    print(f"\nMatched top-40 ({len(matched)}): avg nathabit.in={avg_nh:.2f}* vs avg Amazon.in={avg_am:.2f}* (gap={avg_am - avg_nh:+.2f}*)")
+    print(f"\nMatched exact SKUs ({len(matched)}): avg nathabit.in={avg_nh:.2f}* vs avg Amazon.in={avg_am:.2f}* (gap={avg_am - avg_nh:+.2f}*)")
+
+    print("\n=== DEDUPED THEME COUNTS ===")
+    for td in output["metadata"]["theme_definitions"]:
+        hits = [r for r in combined if td["id"] in r["themes"]]
+        print(f"  {td['label']:30s}: {len(hits):3d}")
 
 
 if __name__ == "__main__":

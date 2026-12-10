@@ -184,6 +184,23 @@ code {
   color: var(--text-muted);
 }
 
+.formulations-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--forest);
+  cursor: pointer;
+  user-select: none;
+  margin-top: 2px;
+}
+
+.formulations-toggle input {
+  accent-color: var(--forest);
+  cursor: pointer;
+}
+
 /* Tab Bar */
 .tab-bar {
   border-top: 1px solid var(--border);

@@ -9,6 +9,7 @@
   const state = {
     data: null,
     scope: "all", // "all" (500 newest + full 1-3★ archive) | "newest_500"
+    formulationsOnly: false,
     activeTab: "overview",
     skuSort: { key: "one_star_share", dir: "desc" },
     skuSearch: "",
@@ -48,10 +49,21 @@
 
   function getActiveReviews() {
     if (!state.data) return [];
-    if (state.scope === "newest_500") {
-      return state.data.reviews.filter((r) => r.cohort === "newest_500");
+    let list =
+      state.scope === "newest_500"
+        ? state.data.reviews.filter((r) => r.cohort === "newest_500")
+        : state.data.reviews;
+    if (state.formulationsOnly) {
+      list = list.filter((r) => !r.is_comb_only);
     }
-    return state.data.reviews;
+    return list;
+  }
+
+  function getActiveTop40() {
+    if (!state.data) return [];
+    return state.formulationsOnly
+      ? state.data.top_40_skus.filter((s) => !s.is_comb_only)
+      : state.data.top_40_skus;
   }
 
   function getThemeLabel(themeId) {
@@ -109,7 +121,7 @@
     const oneStarCount = reviews.filter((r) => r.rating === 1).length;
 
     // Amazon gap across matched Top 40 SKUs
-    const top40 = state.data.top_40_skus;
+    const top40 = getActiveTop40();
     const matched = top40.filter((s) => s.amazon && s.amazon.rating != null && s.nathabit_rating != null);
     const avgNh = matched.length ? matched.reduce((a, s) => a + s.nathabit_rating, 0) / matched.length : 0;
     const avgAm = matched.length ? matched.reduce((a, s) => a + s.amazon.rating, 0) / matched.length : 0;
@@ -161,7 +173,7 @@
     document.getElementById("metaLowStarShare").textContent = `${fmtInt(low12.length)} reviews of ${fmtInt(total)} · Click for evidence →`;
 
     document.getElementById("valAmazonGap").textContent = `${gap >= 0 ? "+" : ""}${gap.toFixed(2)}★`;
-    document.getElementById("metaAmazonGap").textContent = `Amazon ${avgAm.toFixed(2)}★ vs nathabit.in ${avgNh.toFixed(2)}★ (${matched.length}/40 matched)`;
+    document.getElementById("metaAmazonGap").textContent = `Amazon ${avgAm.toFixed(2)}★ vs nathabit.in ${avgNh.toFixed(2)}★ (${matched.length}/${top40.length} exact matches)`;
 
     // Wire KPI click handlers
     document.getElementById("kpiTotalReviews").onclick = () =>
@@ -301,7 +313,7 @@
       bySlug.set(r.sku_slug, entry);
     }
 
-    return state.data.top_40_skus.map((s) => {
+    return getActiveTop40().map((s) => {
       const tot = s.nathabit_review_count || 0;
       const one = s.star_counts?.["1"] || 0;
       const oneShare = tot ? (one / tot) * 100 : 0;
@@ -365,7 +377,7 @@
           r.rating_gap == null
             ? "—"
             : `<span class="${r.rating_gap < 0 ? "gap-neg" : "gap-pos"}">${r.rating_gap >= 0 ? "+" : ""}${r.rating_gap.toFixed(1)}★</span>`;
-        const amRatingHtml = r.amazon_rating != null ? `${r.amazon_rating.toFixed(1)}★` : "—";
+        const amRatingHtml = r.amazon_rating != null ? `${r.amazon_rating.toFixed(1)}★` : `<span class="qc-muted">No exact match</span>`;
         const amCountHtml = r.amazon_count != null ? fmtInt(r.amazon_count) : "—";
         return `
           <tr data-slug="${esc(r.slug)}" title="Click to open verbatim reviews for ${esc(r.title)}">
@@ -756,12 +768,14 @@
   /* ---------------- RENDER ALL ---------------- */
   function renderAll() {
     const srcNh = state.data.metadata.sources.nathabit_in;
+    document.getElementById("skuCountBadge").textContent = getActiveTop40().length;
     document.getElementById("countAll").textContent = fmtInt(srcNh.total_stored_reviews);
     document.getElementById("countNewest").textContent = fmtInt(srcNh.newest_written_count);
+    const combNote = state.formulationsOnly ? " · Wooden combs excluded" : "";
     document.getElementById("scopeHint").textContent =
       state.scope === "newest_500"
-        ? `Showing exact 500 newest written reviews (${srcNh.newest_date_range[0]} to ${srcNh.newest_date_range[1]})`
-        : `500 newest written + all ${fmtInt(srcNh.archive_1_3_star_count)} earlier 1–3★ reviews across ${srcNh.products_scanned} SKUs`;
+        ? `Exact 500 newest written (${srcNh.newest_date_range[0]} to ${srcNh.newest_date_range[1]})${combNote}`
+        : `500 newest + ${fmtInt(srcNh.archive_1_3_star_count)} unique archive 1–3★ (${fmtInt(srcNh.syndicated_duplicates_removed || 0)} combo dupes removed)${combNote}`;
 
     renderOverview();
     renderSkusTable();
@@ -785,6 +799,12 @@
         );
         renderAll();
       });
+    });
+
+    // Formulations-only toggle
+    document.getElementById("formulationsOnlyToggle").addEventListener("change", (e) => {
+      state.formulationsOnly = e.target.checked;
+      renderAll();
     });
 
     // SKU table sorting & filters

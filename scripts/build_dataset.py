@@ -155,8 +155,8 @@ def build_preset_chip_set(all_revs: list) -> set:
         if "|" in body and not title:
             for part in body.split("|"):
                 p = part.strip().lower()
-                # Only treat multi-word survey templates (>= 3 words) as preset chips, never short user prose like "bad"
-                if len(p.split()) >= 3:
+                # Treat all multi-word survey templates (>= 2 words) from pipe-delimited rows as preset chips
+                if len(p.split()) >= 2:
                     chips.add(p)
     # Also include known single-chip NPS/survey prompts
     chips.update({
@@ -385,6 +385,7 @@ def main():
             "sku_title": r["sku_title"],
             "category": r["category"],
             "is_comb_only": comb_only,
+            "is_preset_chip": False,
             "url": r["url"],
             "rating": r["rating"],
             "title": r["title"],
@@ -467,7 +468,8 @@ def main():
                     "cleaning_log": {
                         "blank_reviews_removed": blank_removed,
                         "syndicated_duplicates_removed": syndicated_removed,
-                        "archive_preset_chips_excluded": preset_chips_excluded,
+                        "preset_chips_excluded": preset_chips_excluded,
+                        "preset_chip_templates_matched": len(chip_set),
                         "archive_repeated_texts_removed": repeated_archive_texts_removed,
                     },
                 },

@@ -106,7 +106,6 @@ TYPE_GROUPS = [
     ("gulab", ["gulab jal", "rose water"]),
 ]
 
-# Distinguishing flavor/variant anchors so e.g. Lemon Moringa Hand Malai doesn't match 4 Butter Mush Hand Cream
 VARIANT_ANCHORS = [
     "hibiscus", "tri-leaf", "trileaf", "neem", "bhringraj", "turmeric", "rosehip",
     "beetroot", "sandalwood", "chandan", "orange", "kiwi", "moringa", "lemon",
@@ -115,14 +114,28 @@ VARIANT_ANCHORS = [
     "cocoa", "fig", "sweet", "delicate", "anti-dandruff", "anti-hairfall", "men",
 ]
 
+EXACT_ASIN_OVERRIDES = {
+    "hibiscus-navdha-shampoo": "B0D6WGTFQX",
+    "pure-netraa": "B09TB4K37Y",
+}
+
+NO_EXACT_AMAZON_MATCH = {
+    "dual-tooth-comb-henna-paste",
+    "wide-tooth-comb-henna-paste",
+    "multi-nut-shea-omega-3-malai",
+    "all-day-malai-pigmentation",
+    "pure-cold-pressed-castor-oil",
+    "pure-saffron-tuberose-mukhalaya",
+    "neem-bhringraj-nutrimask",
+}
+
 
 def fix_mojibake(text: str) -> str:
     if not text:
         return ""
     if "â€" in text or "Ã" in text:
         try:
-            fixed = text.encode("latin-1").decode("utf-8")
-            text = fixed
+            text = text.encode("latin-1").decode("utf-8")
         except Exception:
             replacements = {
                 "â€™": "’", "â€˜": "‘", "â€œ": "“", "â€\x9d": "”", "â€\"": "—",
@@ -133,11 +146,20 @@ def fix_mojibake(text: str) -> str:
     return text.strip()
 
 
+def is_preset_chip_review(title: str, body: str) -> bool:
+    """Detect Nat Habit's multi-select positive survey chips (pipe-delimited, no title)."""
+    return bool(body and "|" in body and not (title or "").strip())
+
+
+def has_meaningful_text(title: str, body: str) -> bool:
+    txt = re.sub(r"[\s\W_]+", "", (title or "") + (body or ""))
+    return len(txt) >= 2
+
+
 def is_comb_only_sku(title: str, slug: str) -> bool:
     low = (title + " " + slug).lower()
     if "comb" not in low:
         return False
-    # If it's a comb + formulation combo, it's NOT comb-only; only pure combs / comb kits
     formulation_words = ["henna", "nutrimask", "oil", "dasabuti", "shampoo", "paste", "malai", "ubtan", "gel"]
     return not any(w in low for w in formulation_words)
 
@@ -155,22 +177,6 @@ def tokenize(text: str):
     }
     words = re.findall(r"[a-z0-9]+", text.lower())
     return {w for w in words if len(w) >= 3 and w not in stop}
-
-
-EXACT_ASIN_OVERRIDES = {
-    "hibiscus-navdha-shampoo": "B0D6WGTFQX",
-    "pure-netraa": "B09TB4K37Y",
-}
-
-NO_EXACT_AMAZON_MATCH = {
-    "dual-tooth-comb-henna-paste",
-    "wide-tooth-comb-henna-paste",
-    "multi-nut-shea-omega-3-malai",
-    "all-day-malai-pigmentation",
-    "pure-cold-pressed-castor-oil",
-    "pure-saffron-tuberose-mukhalaya",
-    "neem-bhringraj-nutrimask",
-}
 
 
 def match_amazon_sku(nh_sku: dict, amazon_items: list):
@@ -197,7 +203,6 @@ def match_amazon_sku(nh_sku: dict, amazon_items: list):
     nh_variants = {v for v in VARIANT_ANCHORS if v in nh_low}
     is_nh_combo = "&" in nh_title or "combo" in nh_slug or "kit" in nh_title.lower()
 
-    # D2C-only Comb + Formulation combos rarely exist as exact Amazon listings; require exact combo match
     candidates = []
     for am in amazon_items:
         if am.get("rating") is None or (am.get("review_count") or 0) < 15:
@@ -205,12 +210,9 @@ def match_amazon_sku(nh_sku: dict, amazon_items: list):
         am_low = am["title"].lower()
         am_types = get_product_types(am_low)
         am_is_combo = any(k in am_low for k in ["combo", "duo", " and nat habit ", " & indigo", "kit"])
-
-        # Strict combo parity: don't match a D2C combo to a standalone Amazon product or vice versa
         if is_nh_combo != am_is_combo:
             continue
 
-        # Strict product type match
         if nh_types and am_types and not (nh_types & am_types):
             continue
         if "shampoo" in nh_types and "shampoo" not in am_types:
@@ -230,17 +232,13 @@ def match_amazon_sku(nh_sku: dict, amazon_items: list):
         if "face_oil" in nh_types and "face_oil" not in am_types:
             continue
 
-        # Variant anchor check: if NH specifies a key ingredient/variant, require it in AM too
         am_variants = {v for v in VARIANT_ANCHORS if v in am_low}
         if nh_variants and not (nh_variants & am_variants):
             continue
-        # Reject baby oil matching non-baby oil or vice versa
         if ("baby" in nh_low) != ("baby" in am_low):
             continue
-        # Reject comb kit matching single comb
         if ("kit" in nh_low or "pocket" in nh_low) and ("kit" not in am_low and "pocket" not in am_low):
             continue
-        # Reject body malai matching face cream
         if "body" in nh_low and "face cream" in am_low:
             continue
 
@@ -253,7 +251,6 @@ def match_amazon_sku(nh_sku: dict, amazon_items: list):
         precision = len(overlap) / max(1, len(am_tokens))
         type_overlap = len(nh_types & am_types) / max(1, len(nh_types | am_types)) if nh_types else 0.5
         score = 0.50 * recall + 0.20 * precision + 0.30 * type_overlap
-
         vol_bonus = min(0.15, math.log10(max(1, am["review_count"])) * 0.038)
         score += vol_bonus
 
@@ -277,7 +274,7 @@ def match_amazon_sku(nh_sku: dict, amazon_items: list):
 def tag_themes(review: dict):
     if review["rating"] > 3:
         return []
-    if "|" in (review["body"] or "") and not (review["title"] or "").strip():
+    if is_preset_chip_review(review["title"], review["body"]):
         return []
     text = f"{review['title']} {review['body']}".strip()
     if not text:
@@ -300,31 +297,52 @@ def main():
     all_revs = json.loads((BASE / "nathabit_all_fetched_reviews.json").read_text())
     amazon_items = json.loads((BASE / "amazon_skus.json").read_text())
 
-    # Rank lookup so when deduplicating syndicated cross-SKU reviews we keep the primary standalone SKU
     sku_rank = {p["slug"]: idx for idx, p in enumerate(catalog)}
 
-    # Clean mojibake and deduplicate syndicated reviews across combo SKUs
-    # (Same author + date + rating + identical body/title posted across multiple combo pages)
+    # Step 1: Clean mojibake, drop blank/non-text reviews, dedupe exact syndicated copies (same author+date+rating+text)
     dedup_map = {}
+    blank_removed = 0
     for r in all_revs:
         title = fix_mojibake(r.get("title") or "")
         body = fix_mojibake(r.get("body") or "")
+        if not has_meaningful_text(title, body):
+            blank_removed += 1
+            continue
         author = fix_mojibake(r.get("author") or "Anonymous") or "Anonymous"
         r_clean = {**r, "title": title, "body": body, "author": author}
-        norm_body = re.sub(r"\s+", " ", (title + " " + body).lower()).strip()
-        synd_key = (author.lower(), r["date"], int(r["rating"]), norm_body)
+        norm_text = re.sub(r"\s+", " ", (title + " " + body).lower()).strip()
+        synd_key = (author.lower(), r["date"], int(r["rating"]), norm_text)
         is_combo = "&" in r["sku_title"] or "combo" in r["sku_slug"]
         priority = (1 if is_combo else 0, sku_rank.get(r["sku_slug"], 9999))
         if synd_key not in dedup_map or priority < dedup_map[synd_key][0]:
             dedup_map[synd_key] = (priority, r_clean)
 
     unique_revs = [v[1] for v in dedup_map.values()]
-    syndicated_removed = len(all_revs) - len(unique_revs)
+    syndicated_removed = len(all_revs) - blank_removed - len(unique_revs)
     unique_revs.sort(key=lambda r: r["created_at"], reverse=True)
 
+    # Corpus 1: Exact 500 newest written reviews
     newest_500 = unique_revs[:500]
     newest_500_ids = {id(r) for r in newest_500}
-    archive_low = [r for r in unique_revs[500:] if r["rating"] <= 3]
+
+    # Corpus 2: Strictly disjoint earlier 1-3★ written prose complaints
+    # Exclude: (a) reviews already in newest_500, (b) positive preset pipe-chips, (c) repeated identical prose texts
+    raw_earlier_low = [r for r in unique_revs[500:] if r["rating"] <= 3]
+    preset_chips_excluded = 0
+    archive_text_dedup = {}
+    for r in raw_earlier_low:
+        if is_preset_chip_review(r["title"], r["body"]):
+            preset_chips_excluded += 1
+            continue
+        norm_text = re.sub(r"\s+", " ", (r["title"] + " " + r["body"]).lower()).strip()
+        is_combo = "&" in r["sku_title"] or "combo" in r["sku_slug"]
+        # Keep newest date first (then primary non-combo SKU) when exact same prose text repeats
+        priority = (-int(r["date"].replace("-", "") or "0"), 1 if is_combo else 0, sku_rank.get(r["sku_slug"], 9999))
+        if norm_text not in archive_text_dedup or priority < archive_text_dedup[norm_text][0]:
+            archive_text_dedup[norm_text] = (priority, r)
+
+    archive_low = sorted([v[1] for v in archive_text_dedup.values()], key=lambda r: r["created_at"], reverse=True)
+    repeated_archive_texts_removed = (len(raw_earlier_low) - preset_chips_excluded) - len(archive_low)
 
     combined = []
     for idx, r in enumerate(newest_500 + archive_low, 1):
@@ -337,6 +355,7 @@ def main():
             "sku_title": r["sku_title"],
             "category": r["category"],
             "is_comb_only": comb_only,
+            "is_preset_chip": is_preset_chip_review(r["title"], r["body"]),
             "url": r["url"],
             "rating": r["rating"],
             "title": r["title"],
@@ -346,9 +365,28 @@ def main():
             "month": r["date"][:7] if len(r["date"]) >= 7 else "",
             "calendar_month": int(r["date"][5:7]) if len(r["date"]) >= 7 and r["date"][5:7].isdigit() else None,
             "source": "nathabit.in",
-            "cohort": "newest_500" if in_n500 else "archive_1_3_star",
+            "cohort": "newest_500" if in_n500 else "complaint_archive",
             "themes": themes,
         })
+
+    # Compute exact site-wide weighted rating from all 390 catalog star counts
+    cat_stars = Counter()
+    for p in catalog:
+        rd = p["review_data"]
+        for k, s in [("one_star", "1"), ("two_star", "2"), ("three_star", "3"), ("four_star", "4"), ("five_star", "5")]:
+            cat_stars[s] += rd.get(k) or 0
+    total_cat_ratings = sum(cat_stars.values())
+    site_weighted_avg = (
+        sum(int(star) * cnt for star, cnt in cat_stars.items()) / total_cat_ratings
+        if total_cat_ratings else 0.0
+    )
+
+    # Exact most recent 1-star review date across all fetched 1-star reviews on nathabit.in
+    one_star_dates = sorted([r["date"] for r in all_revs if int(r.get("rating") or 0) == 1 and r.get("date")], reverse=True)
+    most_recent_1star = one_star_dates[0] if one_star_dates else ""
+
+    distinct_skus_archive = len({r["sku_slug"] for r in combined if r["cohort"] == "complaint_archive"})
+    distinct_skus_newest = len({r["sku_slug"] for r in combined if r["cohort"] == "newest_500"})
 
     top40_skus = []
     for rank, p in enumerate(catalog[:40], 1):
@@ -379,12 +417,6 @@ def main():
             },
         })
 
-    cat_stars = Counter()
-    for p in catalog:
-        rd = p["review_data"]
-        for k, s in [("one_star", "1"), ("two_star", "2"), ("three_star", "3"), ("four_star", "4"), ("five_star", "5")]:
-            cat_stars[s] += rd.get(k) or 0
-
     output = {
         "metadata": {
             "brand": "Nat Habit",
@@ -392,13 +424,23 @@ def main():
             "sources": {
                 "nathabit_in": {
                     "products_scanned": len(catalog),
-                    "total_catalog_reviews": sum(cat_stars.values()),
+                    "total_catalog_reviews": total_cat_ratings,
+                    "site_weighted_avg_rating": round(site_weighted_avg, 2),
                     "catalog_star_counts": dict(cat_stars),
+                    "most_recent_one_star_date": most_recent_1star,
                     "newest_written_count": len(newest_500),
+                    "newest_distinct_skus": distinct_skus_newest,
                     "newest_date_range": [newest_500[-1]["date"], newest_500[0]["date"]],
-                    "archive_1_3_star_count": len(archive_low),
-                    "syndicated_duplicates_removed": syndicated_removed,
+                    "complaint_archive_count": len(archive_low),
+                    "complaint_archive_distinct_skus": distinct_skus_archive,
+                    "complaint_archive_date_range": [archive_low[-1]["date"], archive_low[0]["date"]] if archive_low else [],
                     "total_stored_reviews": len(combined),
+                    "cleaning_log": {
+                        "blank_reviews_removed": blank_removed,
+                        "syndicated_duplicates_removed": syndicated_removed,
+                        "archive_preset_chips_excluded": preset_chips_excluded,
+                        "archive_repeated_texts_removed": repeated_archive_texts_removed,
+                    },
                 },
                 "amazon_in": {
                     "skus_collected": len(amazon_items),
@@ -426,22 +468,19 @@ def main():
     out_path = ROOT / "reviews.json"
     out_path.write_text(json.dumps(output, indent=2, ensure_ascii=False))
     print(f"Wrote {out_path} ({out_path.stat().st_size / 1024:.1f} KB)")
-    print(f"Syndicated duplicates removed: {syndicated_removed} -> {len(combined)} unique reviews")
+    print(f"Site-wide weighted avg: {site_weighted_avg:.2f}* across {total_cat_ratings:,} catalog ratings")
+    print(f"Most recent 1* date: {most_recent_1star}")
+    print(f"Disjoint corpora: newest_500={len(newest_500)} ({distinct_skus_newest} SKUs) + complaint_archive={len(archive_low)} ({distinct_skus_archive} SKUs) = {len(combined)} total")
+    print("Cleaning log:", output["metadata"]["sources"]["nathabit_in"]["cleaning_log"])
 
-    matched = [s for s in top40_skus if s["amazon"]]
-    print(f"\n=== STRICT EXACT AMAZON MATCHES ({len(matched)}/40) ===")
-    for s in matched:
-        am = s["amazon"]
-        print(f"  #{s['rank']:2d} NH:{s['nathabit_rating']}* ({s['nathabit_review_count']:4d}) | AM:{am['rating']}* ({am['review_count']:5d}) | {s['title'][:34]:34s} <-> {am['title'][:45]}")
-
-    avg_nh = sum(s["nathabit_rating"] for s in matched) / len(matched)
-    avg_am = sum(s["amazon"]["rating"] for s in matched) / len(matched)
-    print(f"\nMatched exact SKUs ({len(matched)}): avg nathabit.in={avg_nh:.2f}* vs avg Amazon.in={avg_am:.2f}* (gap={avg_am - avg_nh:+.2f}*)")
-
-    print("\n=== DEDUPED THEME COUNTS ===")
+    arch_rows = [r for r in combined if r["cohort"] == "complaint_archive"]
+    matched_any = [r for r in arch_rows if r["themes"]]
+    arch_12 = [r for r in arch_rows if r["rating"] <= 2]
+    matched_12 = [r for r in arch_12 if r["themes"]]
+    print(f"Archive theme coverage: {len(matched_any)}/{len(arch_rows)} ({len(matched_any)/len(arch_rows)*100:.1f}%) | 1-2* coverage: {len(matched_12)}/{len(arch_12)} ({len(matched_12)/len(arch_12)*100:.1f}%)")
     for td in output["metadata"]["theme_definitions"]:
-        hits = [r for r in combined if td["id"] in r["themes"]]
-        print(f"  {td['label']:30s}: {len(hits):3d}")
+        cnt = sum(1 for r in arch_rows if td["id"] in r["themes"])
+        print(f"  {td['label']:30s}: {cnt:3d}")
 
 
 if __name__ == "__main__":

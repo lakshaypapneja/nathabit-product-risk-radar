@@ -30,7 +30,7 @@
             500 Newest Written <span class="seg-count" id="countNewest">—</span>
           </button>
           <button type="button" class="seg-btn" data-scope="complaint_archive">
-            1–3★ Complaint Archive <span class="seg-count" id="countArchive">—</span>
+            Earlier 1–3★ Archive <span class="seg-count" id="countArchive">—</span>
           </button>
         </div>
         <label class="formulations-toggle" title="Exclude wooden Kacchi Neem Combs to focus strictly on perishable Ayurvedic formulations">
@@ -175,9 +175,9 @@
         <div class="card-head">
           <div>
             <h3>Complaint Count by Theme</h3>
-            <p class="card-sub">A single review may match multiple themes (e.g. broken bottle + leakage). Click a bar to filter Evidence.</p>
+            <p class="card-sub" id="themesCoverageSub">Computing rule coverage from reviews.json…</p>
           </div>
-          <span class="est-badge" title="Themes are assigned deterministically via keyword rules on verbatim text">Rule-classified</span>
+          <span class="est-badge" id="themesCoverageBadge" title="Themes are assigned deterministically via keyword rules on verbatim text">Rule-classified</span>
         </div>
         <div class="chart-wrap chart-md">
           <canvas id="themesChart"></canvas>
@@ -231,7 +231,7 @@
           <div class="card-head">
             <div>
               <h3>Published 1–2★ Reviews Over Time (Year-Month)</h3>
-              <p class="card-sub">Historical cadence of 1–2★ reviews on <code>nathabit.in</code> (most recent 1★ dated Nov 2024).</p>
+              <p class="card-sub" id="timelineSub">Historical cadence of 1–2★ reviews on <code>nathabit.in</code>.</p>
             </div>
           </div>
           <div class="chart-wrap chart-md">

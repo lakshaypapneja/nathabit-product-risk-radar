@@ -146,9 +146,39 @@ def fix_mojibake(text: str) -> str:
     return text.strip()
 
 
-def is_preset_chip_review(title: str, body: str) -> bool:
-    """Detect Nat Habit's multi-select positive survey chips (pipe-delimited, no title)."""
-    return bool(body and "|" in body and not (title or "").strip())
+def build_preset_chip_set(all_revs: list) -> set:
+    """Extract Nat Habit's multi-select survey chip phrases from pipe-delimited rows."""
+    chips = set()
+    for r in all_revs:
+        body = fix_mojibake(r.get("body") or "")
+        title = fix_mojibake(r.get("title") or "")
+        if "|" in body and not title:
+            for part in body.split("|"):
+                p = part.strip().lower()
+                # Only treat multi-word survey templates (>= 3 words) as preset chips, never short user prose like "bad"
+                if len(p.split()) >= 3:
+                    chips.add(p)
+    # Also include known single-chip NPS/survey prompts
+    chips.update({
+        "need more convincing before i can recommend to a friend",
+        "your awesome products- they're my go-to!",
+        "your products- i like them!",
+    })
+    return chips
+
+
+def is_preset_chip_review(title: str, body: str, chip_set: set = None) -> bool:
+    """Detect Nat Habit's multi-select or single-select preset survey chips (no title)."""
+    if (title or "").strip():
+        return False
+    b = (body or "").strip()
+    if not b:
+        return False
+    if "|" in b:
+        return True
+    if chip_set and b.lower() in chip_set:
+        return True
+    return False
 
 
 def has_meaningful_text(title: str, body: str) -> bool:
@@ -298,15 +328,21 @@ def main():
     amazon_items = json.loads((BASE / "amazon_skus.json").read_text())
 
     sku_rank = {p["slug"]: idx for idx, p in enumerate(catalog)}
+    chip_set = build_preset_chip_set(all_revs)
 
-    # Step 1: Clean mojibake, drop blank/non-text reviews, dedupe exact syndicated copies (same author+date+rating+text)
+    # Step 1: Clean mojibake, drop blank rows AND all preset survey chip rows (both multi-chip and single-chip)
+    # consistently across BOTH corpora so every stored review is genuine written prose.
     dedup_map = {}
     blank_removed = 0
+    preset_chips_excluded = 0
     for r in all_revs:
         title = fix_mojibake(r.get("title") or "")
         body = fix_mojibake(r.get("body") or "")
         if not has_meaningful_text(title, body):
             blank_removed += 1
+            continue
+        if is_preset_chip_review(title, body, chip_set):
+            preset_chips_excluded += 1
             continue
         author = fix_mojibake(r.get("author") or "Anonymous") or "Anonymous"
         r_clean = {**r, "title": title, "body": body, "author": author}
@@ -318,31 +354,25 @@ def main():
             dedup_map[synd_key] = (priority, r_clean)
 
     unique_revs = [v[1] for v in dedup_map.values()]
-    syndicated_removed = len(all_revs) - blank_removed - len(unique_revs)
+    syndicated_removed = len(all_revs) - blank_removed - preset_chips_excluded - len(unique_revs)
     unique_revs.sort(key=lambda r: r["created_at"], reverse=True)
 
-    # Corpus 1: Exact 500 newest written reviews
+    # Corpus 1: Exact 500 newest genuine written prose reviews
     newest_500 = unique_revs[:500]
     newest_500_ids = {id(r) for r in newest_500}
 
-    # Corpus 2: Strictly disjoint earlier 1-3★ written prose complaints
-    # Exclude: (a) reviews already in newest_500, (b) positive preset pipe-chips, (c) repeated identical prose texts
+    # Corpus 2: Strictly disjoint earlier 1-3★ written prose complaints (deduplicated by exact prose text)
     raw_earlier_low = [r for r in unique_revs[500:] if r["rating"] <= 3]
-    preset_chips_excluded = 0
     archive_text_dedup = {}
     for r in raw_earlier_low:
-        if is_preset_chip_review(r["title"], r["body"]):
-            preset_chips_excluded += 1
-            continue
         norm_text = re.sub(r"\s+", " ", (r["title"] + " " + r["body"]).lower()).strip()
         is_combo = "&" in r["sku_title"] or "combo" in r["sku_slug"]
-        # Keep newest date first (then primary non-combo SKU) when exact same prose text repeats
         priority = (-int(r["date"].replace("-", "") or "0"), 1 if is_combo else 0, sku_rank.get(r["sku_slug"], 9999))
         if norm_text not in archive_text_dedup or priority < archive_text_dedup[norm_text][0]:
             archive_text_dedup[norm_text] = (priority, r)
 
     archive_low = sorted([v[1] for v in archive_text_dedup.values()], key=lambda r: r["created_at"], reverse=True)
-    repeated_archive_texts_removed = (len(raw_earlier_low) - preset_chips_excluded) - len(archive_low)
+    repeated_archive_texts_removed = len(raw_earlier_low) - len(archive_low)
 
     combined = []
     for idx, r in enumerate(newest_500 + archive_low, 1):
@@ -355,7 +385,6 @@ def main():
             "sku_title": r["sku_title"],
             "category": r["category"],
             "is_comb_only": comb_only,
-            "is_preset_chip": is_preset_chip_review(r["title"], r["body"]),
             "url": r["url"],
             "rating": r["rating"],
             "title": r["title"],
@@ -381,8 +410,8 @@ def main():
         if total_cat_ratings else 0.0
     )
 
-    # Exact most recent 1-star review date across all fetched 1-star reviews on nathabit.in
-    one_star_dates = sorted([r["date"] for r in all_revs if int(r.get("rating") or 0) == 1 and r.get("date")], reverse=True)
+    # Exact most recent 1-star date computed strictly from shipped reviews in reviews.json
+    one_star_dates = sorted([r["date"] for r in combined if r["rating"] == 1 and r["date"]], reverse=True)
     most_recent_1star = one_star_dates[0] if one_star_dates else ""
 
     distinct_skus_archive = len({r["sku_slug"] for r in combined if r["cohort"] == "complaint_archive"})

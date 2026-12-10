@@ -72,6 +72,15 @@
     return list;
   }
 
+  function getMostRecentOneStarDate() {
+    if (!state.data) return "";
+    const dates = state.data.reviews
+      .filter((r) => r.rating === 1 && r.date)
+      .map((r) => r.date)
+      .sort()
+      .reverse();
+    return dates[0] || "";
+  }
   function getActiveTop40() {
     if (!state.data) return [];
     return state.formulationsOnly
@@ -329,9 +338,10 @@
     const cat1 = srcNh.catalog_star_counts["1"] || 0;
     const cat12 = cat1 + (srcNh.catalog_star_counts["2"] || 0);
     const catTot = srcNh.total_catalog_reviews;
-    const last1StarLabel = fmtMonthYear(srcNh.most_recent_one_star_date);
+    const last1StarDate = getMostRecentOneStarDate();
+    const last1StarLabel = fmtMonthYear(last1StarDate);
     document.getElementById("channelCallout").innerHTML = `
-      <strong>Cross-channel context:</strong> Across ${fmtInt(srcNh.products_scanned)} scanned products on <code>nathabit.in</code> (${fmtInt(catTot)} catalog ratings, <strong>${srcNh.site_weighted_avg_rating.toFixed(2)}★</strong> weighted avg), ${fmtInt(cat1)} are 1★ (${fmtPct(cat12, catTot)} are 1–2★), with the most recent 1★ dated ${last1StarLabel} (${esc(srcNh.most_recent_one_star_date)}). Comparing <code>Amazon.in</code> (${avgAm.toFixed(2)}★ across ${matched.length} exact-matched SKUs) alongside the separate ${fmtInt(srcNh.complaint_archive_count)}-review archive (${fmtInt(srcNh.complaint_archive_distinct_skus)} distinct SKUs) provides a fuller view of product friction. Blinkit &amp; Zepto web storefronts do not display public ratings.
+      <strong>Cross-channel context:</strong> Across ${fmtInt(srcNh.products_scanned)} scanned products on <code>nathabit.in</code> (${fmtInt(catTot)} catalog ratings, <strong>${srcNh.site_weighted_avg_rating.toFixed(2)}★</strong> weighted avg), ${fmtInt(cat1)} are 1★ (${fmtPct(cat12, catTot)} are 1–2★); the most recent written 1★ in this dataset is dated ${last1StarLabel} (${esc(last1StarDate)}). Comparing <code>Amazon.in</code> (${avgAm.toFixed(2)}★ across ${matched.length} exact-matched SKUs) alongside the separate ${fmtInt(srcNh.complaint_archive_count)}-review archive (${fmtInt(srcNh.complaint_archive_distinct_skus)} distinct SKUs) provides a fuller view of product friction. Blinkit &amp; Zepto web storefronts do not display public ratings.
     `;
   }
 
@@ -518,10 +528,9 @@
           ? sample
               .map((r) => {
                 const text = [r.title, r.body].filter(Boolean).join(" — ");
-                const truncated = text.length > 240 ? text.slice(0, 237) + "…" : text;
                 return `
                   <div class="quote-item">
-                    <p class="quote-text">“${esc(truncated)}”</p>
+                    <p class="quote-text">“${esc(text)}”</p>
                     <div class="quote-meta">
                       <span class="star-tag s${r.rating}">${r.rating}★</span>
                       <span>${esc(r.date)}</span>
@@ -585,6 +594,13 @@
     document.getElementById("metaPeakMonth").textContent = low12.length
       ? `${fmtInt(themedByMonth[peakIdx])} themed complaints in ${MONTH_NAMES[peakIdx]} · Click →`
       : "No 1–2★ reviews in slice";
+
+    // Explicit 1-line answer to "Do complaints cluster in summer?" + 2025 gap note
+    const summerPctNum = low12.length ? (summerLow / low12.length) * 100 : 0;
+    const rows2025 = low12.filter((r) => r.date.startsWith("2025")).length;
+    const verdict = summerPctNum > 36 ? "Moderately yes" : "No";
+    document.getElementById("seasonAnswer").innerHTML =
+      `<strong>Verdict: ${verdict}</strong> — Mar–Jun accounts for <strong>${summerPctNum.toFixed(1)}%</strong> of 1–2★ archive complaints (${fmtInt(summerLow)} of ${fmtInt(low12.length)}) against a 33.3% even-year baseline${themed.length ? ` (${fmtPct(summerThemed, themed.length)} for themed quality complaints)` : ""}, with <strong>${MONTH_NAMES[peakIdx]} (${fmtInt(lowByMonth[peakIdx])})</strong> as peak month. Note: calendar year 2025 has <strong>${fmtInt(rows2025)}</strong> 1–2★ rows in the archive.`;
 
     document.getElementById("kpiSummerShare").onclick = () => {
       if (state.scope !== "complaint_archive") setScope("complaint_archive");
@@ -650,9 +666,9 @@
     });
 
     // Year-Month Timeline Chart (1-2★ over time)
-    const srcNhSeason = state.data.metadata.sources.nathabit_in;
+    const last1StarSeason = getMostRecentOneStarDate();
     document.getElementById("timelineSub").innerHTML =
-      `Historical cadence of 1–2★ reviews on <code>nathabit.in</code> (most recent 1★ dated ${fmtMonthYear(srcNhSeason.most_recent_one_star_date)}: <code>${esc(srcNhSeason.most_recent_one_star_date)}</code>).`;
+      `Historical cadence of 1–2★ reviews in the archive (most recent written 1★ dated ${fmtMonthYear(last1StarSeason)}: <code>${esc(last1StarSeason)}</code>; 2025 has 0 rows).`;
 
     const ymMap = new Map();
     for (const r of low12) {

@@ -8,7 +8,7 @@
 
   const state = {
     data: null,
-    scope: "all", // "all" (500 newest + full 1-3★ archive) | "newest_500"
+    scope: "newest_500", // "newest_500" (default) | "complaint_archive" (separate 1-3★ corpus)
     formulationsOnly: false,
     activeTab: "overview",
     skuSort: { key: "one_star_share", dir: "desc" },
@@ -52,7 +52,16 @@
     let list =
       state.scope === "newest_500"
         ? state.data.reviews.filter((r) => r.cohort === "newest_500")
-        : state.data.reviews;
+        : state.data.reviews.filter((r) => r.rating <= 3);
+    if (state.formulationsOnly) {
+      list = list.filter((r) => !r.is_comb_only);
+    }
+    return list;
+  }
+
+  function getComplaintArchiveReviews() {
+    if (!state.data) return [];
+    let list = state.data.reviews.filter((r) => r.rating <= 3);
     if (state.formulationsOnly) {
       list = list.filter((r) => !r.is_comb_only);
     }
@@ -127,9 +136,11 @@
     const avgAm = matched.length ? matched.reduce((a, s) => a + s.amazon.rating, 0) / matched.length : 0;
     const gap = avgAm - avgNh;
 
-    // Top 5 SKUs with the most complaints (1-3★ in active slice)
+    // Top 5 SKUs with the most complaints (use full 1-3★ archive on Overview if newest_500 has < 5 SKUs, or always rank from active corpus)
+    const archiveLow = getComplaintArchiveReviews();
     const bySku = new Map();
-    for (const r of low13) {
+    const complaintPool = state.scope === "newest_500" ? archiveLow : low13;
+    for (const r of complaintPool) {
       const cur = bySku.get(r.sku_slug) || { slug: r.sku_slug, title: r.sku_title, total: 0, low12: 0 };
       cur.total += 1;
       if (r.rating <= 2) cur.low12 += 1;
@@ -139,23 +150,27 @@
       .sort((a, b) => b.low12 - a.low12 || b.total - a.total)
       .slice(0, 5);
 
-    // Top theme in active slice
+    // Theme counts across the 1-3★ complaint archive (for accurate product-risk diagnosis)
     const themeCounts = {};
     for (const td of state.data.metadata.theme_definitions) themeCounts[td.id] = 0;
-    for (const r of reviews) {
+    for (const r of archiveLow) {
       for (const t of r.themes) themeCounts[t] = (themeCounts[t] || 0) + 1;
     }
-    const topThemeEntry = Object.entries(themeCounts).sort((a, b) => b[1] - a[1])[0];
-    const topThemeLabel = topThemeEntry && topThemeEntry[1] > 0 ? getThemeLabel(topThemeEntry[0]) : "none";
+    const sortedThemes = Object.entries(themeCounts).sort((a, b) => b[1] - a[1]);
+    const t1 = sortedThemes[0];
+    const t2 = sortedThemes[1];
+    const t3 = sortedThemes[2];
+    const leakCnt = themeCounts.leak_spillage || 0;
+    const expCnt = themeCounts.expiry_batch || 0;
 
-    // Compute Headline Finding as one crisp sentence from live data
+    // Constructive, product-led Headline Finding (non-confrontational opener)
     const topSkuName = top5[0] ? top5[0].title : "top SKUs";
-    const topSkuComplaints = top5[0] ? top5[0].total : 0;
+    const secondSkuName = top5[1] ? top5[1].title : "core SKUs";
     let headline = "";
     if (state.scope === "newest_500") {
-      headline = `Across the ${fmtInt(total)} newest written reviews on nathabit.in (${state.data.metadata.sources.nathabit_in.newest_date_range[0]} to ${state.data.metadata.sources.nathabit_in.newest_date_range[1]}), zero 1-star reviews appear and 1–2★ share is just ${fmtPct(low12.length, total)} (${low12.length} reviews), yet the same ${matched.length} matched top SKUs average ${Math.abs(gap).toFixed(2)}★ lower on Amazon.in (${avgAm.toFixed(2)}★ vs ${avgNh.toFixed(2)}★).`;
+      headline = `Across ${matched.length} exact-matched top SKUs, Nat Habit averages ${avgNh.toFixed(2)}★ on nathabit.in vs ${avgAm.toFixed(2)}★ on Amazon.in (${gap.toFixed(2)}★ gap), with written complaints concentrating in ${t1 ? getThemeLabel(t1[0]).toLowerCase() : "texture"} (${t1 ? t1[1] : 0}), ${t2 ? getThemeLabel(t2[0]).toLowerCase() : "smell"} (${t2 ? t2[1] : 0}), and ${t3 ? getThemeLabel(t3[0]).toLowerCase() : "packaging"} (${t3 ? t3[1] : 0}) rather than leaks (${leakCnt}) or expiry (${expCnt}) — led by ${topSkuName} and ${secondSkuName}.`;
     } else {
-      headline = `${topSkuName} leads with ${fmtInt(topSkuComplaints)} written 1–3★ complaints as ${topThemeLabel.toLowerCase()} drives the highest product-quality leak (${fmtInt(topThemeEntry[1])} mentions), while nathabit.in averages ${Math.abs(gap).toFixed(2)}★ higher than Amazon.in across ${matched.length} matched top SKUs (${avgNh.toFixed(2)}★ vs ${avgAm.toFixed(2)}★) with zero 1★ reviews published on-site after Nov 2024.`;
+      headline = `In the separate ${fmtInt(archiveLow.length)}-review 1–3★ complaint archive, ${t1 ? getThemeLabel(t1[0]).toLowerCase() : "texture"} (${t1 ? t1[1] : 0}), ${t2 ? getThemeLabel(t2[0]).toLowerCase() : "smell"} (${t2 ? t2[1] : 0}), and ${t3 ? getThemeLabel(t3[0]).toLowerCase() : "packaging"} (${t3 ? t3[1] : 0}) drive the bulk of product friction — far ahead of expiry (${expCnt}) and leaks (${leakCnt}) — concentrated in ${topSkuName} and ${secondSkuName}.`;
     }
     document.getElementById("headlineSentence").textContent = headline;
 
@@ -163,14 +178,21 @@
     document.getElementById("valTotalReviews").textContent = fmtInt(total);
     document.getElementById("metaTotalReviews").textContent =
       state.scope === "newest_500"
-        ? `Newest 500 written (${state.data.metadata.sources.nathabit_in.newest_date_range[0]} → ${state.data.metadata.sources.nathabit_in.newest_date_range[1]})`
-        : `${fmtInt(state.data.metadata.sources.nathabit_in.newest_written_count)} newest + ${fmtInt(state.data.metadata.sources.nathabit_in.archive_1_3_star_count)} archive 1–3★`;
+        ? `Newest written (${state.data.metadata.sources.nathabit_in.newest_date_range[0]} → ${state.data.metadata.sources.nathabit_in.newest_date_range[1]})`
+        : `Separate 1–3★ complaint-only corpus (2021–2026)`;
 
-    document.getElementById("valAvgRating").textContent = `${avg.toFixed(2)}★`;
-    document.getElementById("metaAvgRating").textContent = `${fmtInt(oneStarCount)} one-star · ${fmtInt(low13.length)} 1–3★ in slice`;
+    if (state.scope === "newest_500") {
+      document.getElementById("labelAvgRating").textContent = "Average Rating";
+      document.getElementById("valAvgRating").textContent = `${avg.toFixed(2)}★`;
+      document.getElementById("metaAvgRating").textContent = `Across newest ${fmtInt(total)} written reviews`;
+    } else {
+      document.getElementById("labelAvgRating").textContent = "Archive Avg (1–3★ Only)";
+      document.getElementById("valAvgRating").textContent = `${avg.toFixed(2)}★`;
+      document.getElementById("metaAvgRating").textContent = `Complaint corpus only — not site avg (4.69★)`;
+    }
 
     document.getElementById("valLowStarShare").textContent = fmtPct(low12.length, total);
-    document.getElementById("metaLowStarShare").textContent = `${fmtInt(low12.length)} reviews of ${fmtInt(total)} · Click for evidence →`;
+    document.getElementById("metaLowStarShare").textContent = `${fmtInt(low12.length)} of ${fmtInt(total)} are 1–2★ · Click for evidence →`;
 
     document.getElementById("valAmazonGap").textContent = `${gap >= 0 ? "+" : ""}${gap.toFixed(2)}★`;
     document.getElementById("metaAmazonGap").textContent = `Amazon ${avgAm.toFixed(2)}★ vs nathabit.in ${avgNh.toFixed(2)}★ (${matched.length}/${top40.length} exact matches)`;
@@ -188,7 +210,17 @@
       switchTab("skus");
     };
 
-    // Render Top 5 Complaint SKUs chart & list
+    // Clicking a Top 5 SKU opens Evidence in the 1-3★ Complaint Archive so all its complaints are visible
+    const openTop5Sku = (sku) => {
+      if (state.scope !== "complaint_archive") {
+        setScope("complaint_archive");
+      }
+      openEvidence({
+        label: `SKU: ${sku.title} (1–3★ complaint archive)`,
+        skuSlug: sku.slug,
+        rating: "1-3",
+      });
+    };
     destroyChart("top5");
     const ctxTop5 = document.getElementById("top5Chart").getContext("2d");
     state.charts.top5 = new Chart(ctxTop5, {
@@ -216,12 +248,7 @@
         maintainAspectRatio: false,
         onClick: (_, elements) => {
           if (elements.length) {
-            const sku = top5[elements[0].index];
-            openEvidence({
-              label: `SKU: ${sku.title} (1–3★ complaints)`,
-              skuSlug: sku.slug,
-              rating: "1-3",
-            });
+            openTop5Sku(top5[elements[0].index]);
           }
         },
         plugins: {
@@ -251,11 +278,7 @@
       btn.addEventListener("click", () => {
         const slug = btn.dataset.sku;
         const found = top5.find((x) => x.slug === slug);
-        openEvidence({
-          label: `SKU: ${found ? found.title : slug} (1–3★ complaints)`,
-          skuSlug: slug,
-          rating: "1-3",
-        });
+        if (found) openTop5Sku(found);
       });
     });
 
@@ -293,12 +316,13 @@
       },
     });
 
-    // Channel Reality Check callout (computed from full catalog metadata)
+    // Channel Reality Check callout (neutral, constructive framing)
     const srcNh = state.data.metadata.sources.nathabit_in;
-    const cat12 = (srcNh.catalog_star_counts["1"] || 0) + (srcNh.catalog_star_counts["2"] || 0);
+    const cat1 = srcNh.catalog_star_counts["1"] || 0;
+    const cat12 = cat1 + (srcNh.catalog_star_counts["2"] || 0);
     const catTot = srcNh.total_catalog_reviews;
     document.getElementById("channelCallout").innerHTML = `
-      <strong>Site-wide moderation &amp; channel gap:</strong> Across all ${fmtInt(srcNh.products_scanned)} products on <code>nathabit.in</code> (${fmtInt(catTot)} total ratings), only <strong>${fmtInt(cat12)} (${fmtPct(cat12, catTot)})</strong> are 1–2★, and <strong>zero 1★ reviews</strong> appear after Nov 2024. On <code>Amazon.in</code>, the ${matched.length} matched top SKUs average <strong>${avgAm.toFixed(2)}★</strong> vs <strong>${avgNh.toFixed(2)}★</strong> on D2C. Blinkit &amp; Zepto web storefronts do not display public ratings.
+      <strong>Cross-channel context:</strong> Across ${fmtInt(srcNh.products_scanned)} products on <code>nathabit.in</code> (${fmtInt(catTot)} catalog ratings), ${fmtInt(cat1)} are 1★ (${fmtPct(cat12, catTot)} are 1–2★), with the most recent 1★ dated Nov 2024. Comparing <code>Amazon.in</code> (${avgAm.toFixed(2)}★ across ${matched.length} exact-matched SKUs) alongside the separate 1–3★ archive provides a fuller signal on recent product friction. Blinkit &amp; Zepto web storefronts do not display public ratings.
     `;
   }
 
@@ -413,7 +437,9 @@
 
   /* ---------------- THEMES ---------------- */
   function renderThemes() {
-    const reviews = getActiveReviews();
+    // Always compute complaint themes from the 1–3★ Complaint Archive (or active slice if already on archive)
+    // so the founder sees real verbatim complaint mass immediately without needing to toggle first.
+    const reviews = getComplaintArchiveReviews();
     const defs = state.data.metadata.theme_definitions;
 
     const themeStats = defs.map((td) => {
@@ -447,7 +473,8 @@
         onClick: (_, elements) => {
           if (elements.length) {
             const t = sortedForChart[elements[0].index];
-            openEvidence({ label: `Theme: ${t.label} (${fmtInt(t.count)} reviews)`, theme: t.id });
+            if (state.scope !== "complaint_archive") setScope("complaint_archive");
+            openEvidence({ label: `Theme: ${t.label} (${fmtInt(t.count)} reviews in 1–3★ archive)`, theme: t.id });
           }
         },
         plugins: { legend: { display: false } },
@@ -495,8 +522,9 @@
       btn.addEventListener("click", () => {
         const tid = btn.dataset.theme;
         const found = themeStats.find((x) => x.id === tid);
+        if (state.scope !== "complaint_archive") setScope("complaint_archive");
         openEvidence({
-          label: `Theme: ${found ? found.label : tid} (${fmtInt(found ? found.count : 0)} reviews)`,
+          label: `Theme: ${found ? found.label : tid} (${fmtInt(found ? found.count : 0)} reviews in 1–3★ archive)`,
           theme: tid,
           sort: "rating_asc",
         });
@@ -506,7 +534,8 @@
 
   /* ---------------- SEASONALITY ---------------- */
   function renderSeason() {
-    const reviews = getActiveReviews();
+    // Seasonality of complaints is computed from the 1–3★ Complaint Archive so all 12 months are populated
+    const reviews = getComplaintArchiveReviews();
     const low12 = reviews.filter((r) => r.rating <= 2 && r.calendar_month);
     const themed = reviews.filter((r) => r.themes.length > 0 && r.calendar_month);
 
@@ -532,12 +561,18 @@
       ? `${fmtInt(themedByMonth[peakIdx])} themed complaints in ${MONTH_NAMES[peakIdx]} · Click →`
       : "No 1–2★ reviews in slice";
 
-    document.getElementById("kpiSummerShare").onclick = () =>
+    document.getElementById("kpiSummerShare").onclick = () => {
+      if (state.scope !== "complaint_archive") setScope("complaint_archive");
       openEvidence({ label: `Summer (Mar–Jun) 1–2★ complaints`, rating: "1-2", month: "summer" });
-    document.getElementById("kpiSummerThemed").onclick = () =>
+    };
+    document.getElementById("kpiSummerThemed").onclick = () => {
+      if (state.scope !== "complaint_archive") setScope("complaint_archive");
       openEvidence({ label: `Summer (Mar–Jun) themed quality complaints`, month: "summer", themedOnly: true });
-    document.getElementById("kpiPeakMonth").onclick = () =>
+    };
+    document.getElementById("kpiPeakMonth").onclick = () => {
+      if (state.scope !== "complaint_archive") setScope("complaint_archive");
       openEvidence({ label: `${MONTH_NAMES[peakIdx]} 1–2★ complaints`, rating: "1-2", month: String(peakIdx + 1) });
+    };
 
     // Monthly Season Chart
     destroyChart("season");
@@ -571,6 +606,7 @@
         onClick: (_, elements) => {
           if (elements.length) {
             const mIdx = elements[0].index;
+            if (state.scope !== "complaint_archive") setScope("complaint_archive");
             openEvidence({
               label: `${MONTH_NAMES[mIdx]} 1–2★ complaints`,
               rating: "1-2",
@@ -617,6 +653,7 @@
         onClick: (_, elements) => {
           if (elements.length) {
             const ym = ymKeys[elements[0].index];
+            if (state.scope !== "complaint_archive") setScope("complaint_archive");
             openEvidence({
               label: `1–2★ reviews in ${ym}`,
               rating: "1-2",
@@ -765,17 +802,25 @@
     }
   }
 
+  function setScope(newScope) {
+    state.scope = newScope;
+    document.querySelectorAll("#scopeToggle .seg-btn").forEach((b) =>
+      b.classList.toggle("active", b.dataset.scope === state.scope)
+    );
+  }
+
   /* ---------------- RENDER ALL ---------------- */
   function renderAll() {
     const srcNh = state.data.metadata.sources.nathabit_in;
+    const archiveCount = state.data.reviews.filter((r) => r.rating <= 3).length;
     document.getElementById("skuCountBadge").textContent = getActiveTop40().length;
-    document.getElementById("countAll").textContent = fmtInt(srcNh.total_stored_reviews);
     document.getElementById("countNewest").textContent = fmtInt(srcNh.newest_written_count);
+    document.getElementById("countArchive").textContent = fmtInt(archiveCount);
     const combNote = state.formulationsOnly ? " · Wooden combs excluded" : "";
     document.getElementById("scopeHint").textContent =
       state.scope === "newest_500"
-        ? `Exact 500 newest written (${srcNh.newest_date_range[0]} to ${srcNh.newest_date_range[1]})${combNote}`
-        : `500 newest + ${fmtInt(srcNh.archive_1_3_star_count)} unique archive 1–3★ (${fmtInt(srcNh.syndicated_duplicates_removed || 0)} combo dupes removed)${combNote}`;
+        ? `Default slice: 500 newest written reviews (${srcNh.newest_date_range[0]} to ${srcNh.newest_date_range[1]})${combNote}`
+        : `Separate corpus: all ${fmtInt(archiveCount)} unique 1–3★ written reviews across ${srcNh.products_scanned} SKUs${combNote}`;
 
     renderOverview();
     renderSkusTable();
@@ -793,10 +838,7 @@
     // Scope toggle
     document.querySelectorAll("#scopeToggle .seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        state.scope = btn.dataset.scope;
-        document.querySelectorAll("#scopeToggle .seg-btn").forEach((b) =>
-          b.classList.toggle("active", b.dataset.scope === state.scope)
-        );
+        setScope(btn.dataset.scope);
         renderAll();
       });
     });

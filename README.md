@@ -3,7 +3,7 @@
 A static, mobile-friendly single-page dashboard built with plain HTML, CSS, JavaScript, and Chart.js (zero build step, zero backend, ready for GitHub Pages).
 
 ## Purpose
-Surface which Nat Habit SKUs are leaking customer trust through spoilage, off-smell, texture/consistency, expiry/batch, packaging damage, and delivery complaints — and compare D2C (`nathabit.in`) ratings against marketplace reality (`Amazon.in`).
+Surface which Nat Habit SKUs drive the highest customer friction — led by texture/consistency, smell/odor, and packaging/breakage across Ready to Apply Fresh Henna Paste and Kacchi Neem Combs — and compare D2C (`nathabit.in`) ratings against marketplace reality (`Amazon.in`).
 
 ## Data & Zero-Synthetic-Data Guarantee
 All numbers, charts, tables, and quotes on the page are computed live in the browser from [`reviews.json`](./reviews.json). Zero synthetic or illustrative data is used.

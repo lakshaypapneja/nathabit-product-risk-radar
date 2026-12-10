@@ -21,16 +21,16 @@
           <span>D2C &amp; Marketplace Product Quality Audit</span>
         </div>
         <h1>Nat Habit Product Risk Radar</h1>
-        <p class="subtitle">Tracking spoilage, smell, texture, expiry, and packaging leaks across <code>nathabit.in</code> &amp; <code>Amazon.in</code>. Every number is computed live from <a href="./reviews.json" target="_blank" rel="noopener">reviews.json</a> — click any metric to inspect verbatim evidence.</p>
+        <p class="subtitle">Mapping customer friction across texture, packaging/breakage, and smell on <code>nathabit.in</code> &amp; <code>Amazon.in</code>. Every number is computed live from <a href="./reviews.json" target="_blank" rel="noopener">reviews.json</a> — click any metric to inspect verbatim evidence.</p>
       </div>
-      <div class="scope-control" role="group" aria-label="Review dataset scope">
-        <span class="scope-label">Active review slice</span>
+      <div class="scope-control" role="group" aria-label="Review dataset corpus">
+        <span class="scope-label">Active review corpus</span>
         <div class="segmented" id="scopeToggle">
-          <button type="button" class="seg-btn active" data-scope="all">
-            Full Risk Corpus <span class="seg-count" id="countAll">—</span>
-          </button>
-          <button type="button" class="seg-btn" data-scope="newest_500">
+          <button type="button" class="seg-btn active" data-scope="newest_500">
             500 Newest Written <span class="seg-count" id="countNewest">—</span>
+          </button>
+          <button type="button" class="seg-btn" data-scope="complaint_archive">
+            1–3★ Complaint Archive <span class="seg-count" id="countArchive">—</span>
           </button>
         </div>
         <label class="formulations-toggle" title="Exclude wooden Kacchi Neem Combs to focus strictly on perishable Ayurvedic formulations">
@@ -73,9 +73,9 @@
         </button>
 
         <button type="button" class="kpi-card clickable" id="kpiAvgRating" title="Click to inspect reviews sorted by lowest rating">
-          <span class="kpi-label">Average Rating</span>
+          <span class="kpi-label" id="labelAvgRating">Average Rating</span>
           <span class="kpi-value" id="valAvgRating">—</span>
-          <span class="kpi-meta" id="metaAvgRating">Across active slice</span>
+          <span class="kpi-meta" id="metaAvgRating">Across 500 newest written reviews</span>
         </button>
 
         <button type="button" class="kpi-card clickable kpi-risk" id="kpiLowStarShare" title="Click to inspect all 1–2 star reviews">
@@ -96,7 +96,7 @@
           <div class="card-head">
             <div>
               <h3>Top 5 SKUs with the Most Complaints</h3>
-              <p class="card-sub">Ranked by 1–3★ written complaints in active slice. Click any bar or row for verbatim reviews.</p>
+              <p class="card-sub">Ranked from the separate 1–3★ Complaint Archive (Henna Paste &amp; Kacchi Neem Combs lead). Click any bar or row for verbatim reviews.</p>
             </div>
           </div>
           <div class="chart-wrap chart-sm">
@@ -167,7 +167,7 @@
       <div class="section-header">
         <div>
           <h2 id="themes-heading">Complaint Themes &amp; Verbatim Quotes</h2>
-          <p class="section-sub">Keyword-classified across 1–3★ written reviews (positive praise excluded). Click any bar or count to inspect every review behind it.</p>
+          <p class="section-sub">Rule-classified across the separate 1–3★ Complaint Archive (positive praise excluded). Texture, smell, and packaging/breakage lead; click any bar or count for verbatim evidence.</p>
         </div>
       </div>
 
@@ -192,7 +192,7 @@
       <div class="section-header">
         <div>
           <h2 id="season-heading">Seasonality — Do Complaints Cluster in Summer?</h2>
-          <p class="section-sub">Monthly distribution of 1–2★ and themed product-quality complaints. Summer months (Mar–Jun) highlighted in terracotta. Click any month bar for evidence.</p>
+          <p class="section-sub">Monthly distribution across the separate 1–3★ Complaint Archive. Summer months (Mar–Jun) highlighted in terracotta. Click any month bar for evidence.</p>
         </div>
       </div>
 
@@ -231,7 +231,7 @@
           <div class="card-head">
             <div>
               <h3>Published 1–2★ Reviews Over Time (Year-Month)</h3>
-              <p class="card-sub">Reveals the abrupt drop-off in published 1★ reviews on <code>nathabit.in</code> after Nov 2024.</p>
+              <p class="card-sub">Historical cadence of 1–2★ reviews on <code>nathabit.in</code> (most recent 1★ dated Nov 2024).</p>
             </div>
           </div>
           <div class="chart-wrap chart-md">
